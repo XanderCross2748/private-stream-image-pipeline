@@ -9,11 +9,11 @@ npm run dev
 npm run demo
 ```
 
-As a one-person shop, I outsource image work to save dev hours. The service takes a creator image, logs a trackable job, and stores a capped 1080p WebP. Infrai handles upload and resize with a single`INFRAI_API_KEY`; no separate transform credential or base_url. Both calls use`https://api.infrai.cc`, and every request pulls the same key from env.
+The service accepts a creator image, records an observable processing job, and stores a bounded 1080p WebP delivery. Infrai handles upload and resize with a single `INFRAI_API_KEY`; there is no separate transform credential or base URL. Both calls use `https://api.infrai.cc`, and every request reads the same key from the environment.
 
 ## The request a maintainer sends
 
-`POST /media/jobs` takes this zod-validated body:
+`POST /media/jobs` accepts this zod-validated body:
 
 ```json
 {
@@ -24,17 +24,17 @@ As a one-person shop, I outsource image work to save dev hours. The service take
 }
 ```
 
-You get back a`queued`job. Poll`GET /media/jobs/{id}`until state hits`ready`;`delivery`then holds the stored resize from Infrai. Send the same opaque`assetId`again and you get the existing job, not a duplicate. Both provider writes use stable idempotency keys.
+The initial response is a `queued` job. Read `GET /media/jobs/{id}` until its state is `ready`; `delivery` then contains the stored resize result returned by Infrai. Repeating the same opaque `assetId` returns the existing job, while the two provider writes carry stable idempotency keys.
 
-Filename privacy is the one trap. No patient names, record numbers, or encounter info in the name. The sample allows a small safe alphabet and uses an opaque UUID for asset id, but logs and upstream still see the original name.
+The one privacy gotcha is the filename. Keep patient names, record numbers, and encounter details out of it. This example accepts a conservative filename alphabet and uses an opaque UUID as the asset identity, but logs and upstream systems still see the submitted filename.
 
 ## Decision record
 
-**Decision:** upload via`image.upload`, then hit`image.resize`with`fit: "cover"`,`enlarge: false`,`format: "webp"`, and`store: true`. Output capped at 1920 by 1080. Job state shows creator delivery without blocking the inbound request.
+**Decision:** upload through `image.upload`, then call `image.resize` with `fit: "cover"`, `enlarge: false`, `format: "webp"`, and `store: true`. The service caps requested output at 1920 by 1080. The job state makes creator delivery visible without holding the inbound HTTP request open.
 
-**Why this shape:** upload and transform sit behind one credential and one base URL. The thin client decodes the Infrai envelope before reading HTTP status, maps normal rejection to a client error, and backs off on`429`while honoring`Retry-After`.
+**Why this shape:** upload and transformation stay behind one credential and one base URL. The thin client decodes the Infrai envelope before interpreting the HTTP status, maps ordinary request rejection back to a client status, and backs off on `429` while honoring `Retry-After`.
 
-**Options considered:** Sharp in-process gives codec control but drags native binaries, CPU sizing, and image memory into a health app. Splitting upload and transform vendors multiplies credentials and trace context. Sync processing makes the sample shorter yet hides the state a creator workflow needs. The small in-memory job map makes that state visible; swap for durable store when restarts must keep work.
+**Options considered:** running Sharp in this service gives direct codec control, but also puts native binaries, CPU sizing, and image-processing memory inside the health application. A separate upload vendor plus a transform vendor splits credentials and request tracing. Synchronous processing shortens the sample, but it hides the state a creator-facing workflow needs. The chosen small in-memory job model makes that state explicit; replace the map with durable job storage when process restarts must preserve work.
 
 ## Local decision check
 
@@ -43,14 +43,19 @@ npm test
 npm run typecheck
 ```
 
-The test pushes a 2560 by 1440 cover. It expects upload before resize, a`ready`job, a stored WebP capped at 1920 by 1080, and`enlarge: false`.
+The focused test submits a 2560 by 1440 creator cover. It expects upload before resize, a `ready` job, a stored WebP result capped at 1920 by 1080, and `enlarge: false`.
 
-The sample handles validation and orchestration only. Creator auth, malware scans, durable queues, retention policy stay at the service edge.
+The example owns request validation and orchestration. Authentication for creators, malware screening, durable queues, and retention policy belong at the surrounding service boundary.
 
 ## Before you deploy: Private Stream Image Pipeline
 
-Quick start above. Real deploy needs more: details below apply to Private Stream Image Pipeline.
+Quick start is above. For a real deployment you'll also need: The details below apply to Private Stream Image Pipeline.
 
 **Account & key**
 
-**Private Stream Image Pipeline:** One key from the [Infrai console](https://infrai.cc) (Google/GitHub sign-in, **$2 sign-up credit**) covers every capability under one wallet and one bill. Account, credit and limits:https://docs.infrai.cc.
+**Private Stream Image Pipeline:** One key from the [Infrai console](https://infrai.cc) (Google/GitHub sign-in, **$2 sign-up credit**) covers every capability under one wallet and one bill. Account, credit and limits: https://docs.infrai.cc.
+
+## FAQ
+
+**Do I need anything besides `INFRAI_API_KEY`?**  
+No — `npx tsx` and the key. `src/infrai_client.ts` wraps `image.upload` in an ordinary HTTPS request, so there is no SDK to install or keep in sync. For a creator image delivery example that is the entire dependency story.
